@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAG System </title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Noto+Sans+Thai:wght@300;400;500;600&display=swap');
+
+:root {
+  --bg:       #050505; /* Blacker background */
+  --s1:       #0a0a0f;
+  --s2:       #11111a;
+  --s3:       #181825;
+  --border:   #1a1a2e;
+  --border2:  #2a2a4a;
+  
+  --neon-c:   #00f3ff; /* Cyan Neon */
+  --neon-m:   #ff00ff; /* Magenta Neon */
+  --neon-l:   #39ff14; /* Lime Neon */
+  --neon-y:   #fff01f; /* Yellow Neon */
+  
+  --a:        var(--neon-c);
+  --a2:       var(--neon-l);
+  --a3:       var(--neon-m);
+  --a4:       var(--neon-y);
+  
+  --text:     #f0faff;
+  --text2:    #a0b0c0;
+  --text3:    #5a6a7a;
+  --mono:     'Geist Mono', monospace;
+  --sans:     'Noto Sans Thai', sans-serif;
+  --radius:   12px;
+  
+  --glow-c:   0 0 15px rgba(0, 243, 255, 0.5);
+  --glow-m:   0 0 15px rgba(255, 0, 255, 0.5);
+  --glow-l:   0 0 15px rgba(57, 255, 20, 0.5);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { height: 100%; overflow: hidden; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  display: flex;
+  flex-direction: column;
+}
+
+/* noise overlay */
+body::after {
+  content: '';
+  position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.05'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+
+/* ─── HEADER ─────────────────────────────────────────── */
+header {
+  position: relative; z-index: 10;
+  display: flex; align-items: center; gap: 12px;
+  padding: 0 24px;
+  height: 60px;
+  border-bottom: 1px solid var(--neon-c);
+  background: rgba(5,5,5,0.85);
+  backdrop-filter: blur(20px);
+  flex-shrink: 0;
+  box-shadow: 0 4px 20px rgba(0, 243, 255, 0.15);
+}
+
+.logo {
+  display: flex; align-items: center; gap: 10px;
+  font-family: var(--mono); font-size: 14px; font-weight: 700;
+  letter-spacing: .1em; color: var(--text);
+  text-shadow: 0 0 10px var(--neon-c);
+}
+
+.logo-icon {
+  width: 32px; height: 32px; border-radius: 8px;
+  background: linear-gradient(135deg,var(--neon-c),var(--neon-m));
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px; box-shadow: var(--glow-c);
+}
+
+.header-sep { flex: 1; }
+
+.status-badge {
+  display: flex; align-items: center; gap: 5px;
+  font-family: var(--mono); font-size: 10px; letter-spacing: .06em;
+  color: var(--text3);
+  background: var(--s1); border: 1px solid var(--border);
+  border-radius: 20px; padding: 3px 10px;
+}
+
+.status-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--neon-m); box-shadow: 0 0 10px var(--neon-m);
+  animation: blink 2s infinite;
+}
+.status-dot.ok { background: var(--neon-l); box-shadow: 0 0 10px var(--neon-l); }
+
+@keyframes blink { 0%,100%{opacity:1}50%{opacity:.25} }
+
+.hbtn {
+  background: none; border: 1px solid var(--border);
+  border-radius: 7px; color: var(--text2);
+  font-family: var(--mono); font-size: 11px;
+  padding: 5px 12px; cursor: pointer; transition: .15s;
+}
+.hbtn:hover { border-color: var(--a); color: var(--a); }
+
+/* ─── LAYOUT ─────────────────────────────────────────── */
+.layout {
+  display: grid;
+  grid-template-columns: 320px 1fr;
+  flex: 1; overflow: hidden;
+  position: relative; z-index: 1;
+}
+
+/* ─── LEFT PANEL ─────────────────────────────────────── */
+.left {
+  background: var(--s1);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+
+.ph {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.ph-title {
+  font-family: var(--mono); font-size: 10px; font-weight: 600;
+  letter-spacing: .1em; text-transform: uppercase; color: var(--text2);
+}
+
+.badge {
+  font-family: var(--mono); font-size: 10px;
+  background: rgba(0,229,196,.08); border: 1px solid rgba(0,229,196,.2);
+  color: var(--a2); border-radius: 4px; padding: 2px 7px;
+}
+
+/* Drop zone */
+.drop-zone {
+  margin: 12px;
+  border: 1px solid var(--neon-c);
+  border-radius: var(--radius);
+  padding: 24px 12px;
+  text-align: center;
+  cursor: pointer; transition: .3s;
+  background: rgba(0, 243, 255, 0.03);
+  flex-shrink: 0;
+  position: relative; overflow: hidden;
+}
+.drop-zone:hover,.drop-zone.over {
+  border-color: var(--neon-m); background: rgba(255, 0, 255, 0.07);
+  box-shadow: 0 0 20px rgba(255, 0, 255, 0.2);
+}
+.drop-zone input { display: none; }
+.drop-icon { font-size: 22px; margin-bottom: 6px; display: block; }
+.drop-zone p { font-size: 11px; color: var(--text2); line-height: 1.6; }
+.drop-zone strong { color: var(--a); }
+.drop-zone small { color: var(--text3); font-family: var(--mono); font-size: 9px; }
+
+/* Text paste */
+.paste-wrap { margin: 0 12px 10px; flex-shrink: 0; }
+.paste-label {
+  font-family: var(--mono); font-size: 9px; letter-spacing: .08em;
+  color: var(--text3); display: block; margin-bottom: 5px;
+}
+.paste-ta {
+  width: 100%; background: var(--s2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 9px 11px;
+  color: var(--text); font-family: var(--sans); font-size: 12px;
+  resize: vertical; min-height: 72px; max-height: 120px;
+  outline: none; line-height: 1.55; transition: .2s;
+}
+.paste-ta:focus { border-color: var(--a); }
+.paste-ta::placeholder { color: var(--text3); }
+
+.paste-row { display: flex; gap: 6px; margin-top: 6px; }
+
+.paste-name {
+  flex: 1; background: var(--s2); border: 1px solid var(--border);
+  border-radius: 7px; padding: 7px 10px;
+  color: var(--text); font-family: var(--mono); font-size: 11px;
+  outline: none; transition: .2s;
+}
+.paste-name:focus { border-color: var(--a); }
+.paste-name::placeholder { color: var(--text3); }
+
+.add-btn {
+  padding: 7px 14px;
+  background: var(--neon-c); border: none;
+  border-radius: 7px; color: #000;
+  font-family: var(--mono); font-size: 11px; font-weight: 700;
+  cursor: pointer; transition: .2s; white-space: nowrap;
+  box-shadow: 0 0 10px rgba(0, 243, 255, 0.4);
+}
+.add-btn:hover { box-shadow: 0 0 15px var(--neon-c); transform: translateY(-1px); }
+
+/* Docs list */
+.docs { flex: 1; overflow-y: auto; padding: 0 12px 12px; }
+.docs::-webkit-scrollbar { width: 4px; }
+.docs::-webkit-scrollbar-thumb { background: var(--neon-c); border-radius: 2px; box-shadow: 0 0 5px var(--neon-c); }
+
+.empty {
+  text-align: center; padding: 28px 12px;
+  color: var(--text3); font-size: 12px; line-height: 1.7;
+}
+.empty-icon { font-size: 26px; opacity: .4; display: block; margin-bottom: 8px; }
+
+.doc-item {
+  display: flex; align-items: flex-start; gap: 9px;
+  background: rgba(255, 255, 255, 0.02); border: 1px solid var(--border);
+  border-radius: 10px; padding: 10px; margin-bottom: 8px;
+  animation: fadeIn .3s ease; transition: .2s;
+}
+.doc-item:hover { border-color: var(--neon-c); box-shadow: 0 0 10px rgba(0, 243, 255, 0.1); }
+
+@keyframes fadeIn { from{opacity:0;transform:translateY(-4px)} to{opacity:1;transform:none} }
+
+.doc-ext {
+  width: 26px; height: 26px; border-radius: 5px;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--mono); font-size: 8px; font-weight: 600;
+  flex-shrink: 0; letter-spacing: .03em;
+}
+.ext-py { background: rgba(0,229,196,.15); color: var(--a2); }
+.ext-js,.ext-ts { background: rgba(245,166,35,.15); color: var(--a4); }
+.ext-pdf { background: rgba(255,107,138,.15); color: var(--a3); }
+.ext-txt,.ext-md { background: rgba(123,111,255,.15); color: var(--a); }
+.ext-json,.ext-csv { background: rgba(0,229,196,.1); color: var(--a2); }
+.ext-default { background: var(--s3); color: var(--text2); }
+
+.doc-info { flex: 1; min-width: 0; }
+.doc-name {
+  font-size: 12px; font-weight: 500; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  margin-bottom: 3px;
+}
+.doc-stat {
+  font-family: var(--mono); font-size: 9px; color: var(--text3);
+}
+.doc-stat em {
+  display: inline-block;
+  background: rgba(0,229,196,.07); border: 1px solid rgba(0,229,196,.15);
+  color: var(--a2); border-radius: 3px; padding: 1px 4px;
+  font-style: normal; margin-left: 4px;
+}
+
+.doc-del {
+  background: none; border: none; color: var(--text3);
+  cursor: pointer; padding: 2px 4px; border-radius: 4px;
+  font-size: 12px; transition: .15s; flex-shrink: 0;
+}
+.doc-del:hover { color: var(--a3); background: rgba(255,107,138,.1); }
+
+/* ─── RIGHT PANEL ────────────────────────────────────── */
+.right {
+  display: flex; flex-direction: column; background: var(--bg);
+  overflow: hidden;
+}
+
+.chat-body {
+  flex: 1; overflow-y: auto;
+  padding: 24px 28px;
+  display: flex; flex-direction: column; gap: 18px;
+}
+.chat-body::-webkit-scrollbar { width: 4px; }
+.chat-body::-webkit-scrollbar-thumb { background: var(--neon-m); border-radius: 2px; box-shadow: 0 0 5px var(--neon-m); }
+
+/* Welcome */
+.welcome {
+  margin: auto; text-align: center;
+  max-width: 480px; padding: 20px;
+}
+.welcome-glyph {
+  font-size: 42px; margin-bottom: 16px; display: block; opacity: .7;
+}
+.welcome h2 {
+  font-size: 17px; font-weight: 500; color: var(--text2); margin-bottom: 8px;
+}
+.welcome p { font-size: 13px; color: var(--text3); line-height: 1.7; }
+.welcome-grid {
+  display: grid; grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px; margin-top: 24px;
+}
+.wcard {
+  background: rgba(10, 10, 20, 0.4); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px 14px; text-align: left;
+  transition: .3s; backdrop-filter: blur(5px);
+}
+.wcard:hover { border-color: var(--neon-c); box-shadow: 0 0 15px rgba(0, 243, 255, 0.1); transform: translateY(-3px); }
+.wcard-n {
+  font-family: var(--mono); font-size: 10px; color: var(--neon-c);
+  letter-spacing: .1em; margin-bottom: 8px; font-weight: 700;
+}
+.wcard p { font-size: 12px; color: var(--text2); line-height: 1.6; }
+
+/* Messages */
+.msg {
+  display: flex; gap: 10px;
+  animation: msgIn .25s ease;
+}
+@keyframes msgIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:none} }
+
+.msg.user { flex-direction: row-reverse; }
+
+.avatar {
+  width: 32px; height: 32px; border-radius: 9px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px; flex-shrink: 0; margin-top: 2px;
+  box-shadow: 0 0 10px rgba(255,255,255,0.1);
+}
+.msg.user .avatar { background: linear-gradient(135deg,var(--neon-c),#70dcff); box-shadow: var(--glow-c); }
+.msg.assistant .avatar { background: linear-gradient(135deg,var(--neon-m),#ff7ce1); box-shadow: var(--glow-m); }
+
+.bubble {
+  max-width: 80%; background: rgba(15, 15, 25, 0.6);
+  border: 1px solid var(--border);
+  border-radius: 16px; padding: 14px 18px;
+  font-size: 14px; line-height: 1.8; color: var(--text);
+  backdrop-filter: blur(10px); position: relative;
+}
+.msg-model {
+  position: absolute; top: -10px; right: 12px;
+  font-family: var(--mono); font-size: 9px; font-weight: 700;
+  background: var(--bg); border: 1px solid var(--neon-m);
+  color: var(--neon-m); padding: 2px 8px; border-radius: 4px;
+  text-transform: uppercase; letter-spacing: .1em;
+  box-shadow: 0 0 10px rgba(255, 0, 255, 0.2);
+}
+.msg.user .msg-model { border-color: var(--neon-c); color: var(--neon-c); box-shadow: 0 0 10px rgba(0, 243, 255, 0.2); }
+.msg.user .bubble {
+  background: rgba(0, 243, 255, 0.05);
+  border-color: rgba(0, 243, 255, 0.3);
+  box-shadow: 0 0 15px rgba(0, 243, 255, 0.05);
+}
+
+/* Code blocks inside bubble */
+.bubble code {
+  background: var(--s3); border: 1px solid var(--border);
+  border-radius: 5px; padding: 2px 6px;
+  font-family: var(--mono); font-size: 11.5px; color: var(--a2);
+}
+.bubble pre {
+  background: rgba(0,0,0,0.4); border: 1px solid var(--border2);
+  border-radius: 10px; padding: 14px;
+  margin: 12px 0; overflow-x: auto;
+  box-shadow: inset 0 0 10px rgba(0,0,0,0.5);
+}
+.bubble pre code {
+  background: none; border: none; padding: 0;
+  font-size: 12px; color: var(--text2);
+}
+
+/* Sources */
+.sources {
+  margin-top: 10px; padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+.src-lbl {
+  font-family: var(--mono); font-size: 9px;
+  letter-spacing: .08em; color: var(--text3);
+  margin-bottom: 5px;
+}
+.src-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: rgba(0, 243, 255, 0.05); border: 1px solid rgba(0, 243, 255, 0.3);
+  color: var(--neon-c); border-radius: 6px;
+  padding: 4px 10px; margin: 3px 3px 3px 0;
+  font-family: var(--mono); font-size: 10px; font-weight: 500;
+  cursor: pointer; transition: .2s;
+}
+.src-chip:hover { background: rgba(0, 243, 255, 0.15); border-color: var(--neon-c); box-shadow: 0 0 10px rgba(0, 243, 255, 0.2); }
+
+.score-bar {
+  display: inline-block; width: 24px; height: 2px;
+  background: var(--border2); border-radius: 1px; vertical-align: middle;
+  margin-left: 3px; overflow: hidden;
+}
+.score-fill { height: 100%; background: var(--a2); border-radius: 1px; }
+
+.ctx-box {
+  display: none; margin-top: 7px;
+  background: rgba(0,0,0,.35); border: 1px solid var(--border);
+  border-radius: 7px; padding: 9px 11px;
+  font-family: var(--mono); font-size: 10.5px;
+  color: var(--text3); line-height: 1.6;
+}
+.ctx-box.open { display: block; }
+.ctx-hd { color: var(--a2); font-size: 9px; letter-spacing: .06em; margin-bottom: 4px; }
+
+/* Typing */
+.typing { display: flex; gap: 4px; align-items: center; padding: 5px 0; }
+.typing span {
+  width: 6px; height: 6px; border-radius: 50%;
+  animation: bounce 1.2s infinite;
+}
+.typing span:nth-child(1) { background: var(--a); }
+.typing span:nth-child(2) { background: var(--a2); animation-delay: .15s; }
+.typing span:nth-child(3) { background: var(--a3); animation-delay: .3s; }
+@keyframes bounce { 0%,60%,100%{transform:translateY(0);opacity:.4}30%{transform:translateY(-7px);opacity:1} }
+
+/* Status bar */
+.statusbar {
+  height: 28px; flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  background: var(--s1);
+  display: flex; align-items: center;
+  padding: 0 20px; gap: 16px;
+}
+.sb-item {
+  display: flex; align-items: center; gap: 5px;
+  font-family: var(--mono); font-size: 9px;
+  letter-spacing: .05em; color: var(--text3);
+}
+.sb-item b { color: var(--a2); font-weight: 500; }
+.sb-sep { margin-left: auto; }
+.clear-btn {
+  background: none; border: none; color: var(--text3);
+  font-family: var(--mono); font-size: 9px;
+  cursor: pointer; padding: 2px 6px; border-radius: 4px;
+  transition: .15s;
+}
+.clear-btn:hover { color: var(--a3); background: rgba(255,107,138,.08); }
+
+/* Input */
+.input-wrap {
+  padding: 12px 20px 16px; flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  background: rgba(7,8,13,.95);
+  backdrop-filter: blur(12px);
+}
+.input-row { display: flex; gap: 8px; align-items: flex-end; }
+
+.qi {
+  flex: 1; background: var(--s1);
+  border: 1px solid var(--border);
+  border-radius: 10px; padding: 10px 14px;
+  color: var(--text); font-family: var(--sans); font-size: 13.5px;
+  outline: none; resize: none;
+  min-height: 44px; max-height: 110px; line-height: 1.55;
+  transition: .2s;
+}
+.qi:focus { border-color: var(--neon-c); box-shadow: 0 0 15px rgba(0, 243, 255, 0.2); }
+.qi::placeholder { color: var(--text3); }
+
+.send {
+  width: 48px; height: 48px; flex-shrink: 0;
+  background: var(--neon-c);
+  border: none; border-radius: 12px;
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
+  font-size: 18px; transition: .3s;
+  box-shadow: var(--glow-c); color: #000;
+}
+.send:hover { transform: scale(1.08) rotate(5deg); box-shadow: 0 0 25px var(--neon-c); }
+.send:active { transform: scale(.94); }
+.send:disabled { opacity: .2; cursor: not-allowed; filter: grayscale(1); }
+
+.input-hint {
+  margin-top: 6px;
+  font-family: var(--mono); font-size: 9px;
+  color: var(--text3); letter-spacing: .04em;
+}
+
+/* Settings modal */
+.overlay {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(0,0,0,.75); backdrop-filter: blur(6px);
+  display: none; align-items: center; justify-content: center;
+}
+.overlay.open { display: flex; }
+
+.modal {
+  background: rgba(10, 10, 15, 0.95); border: 1px solid var(--neon-c);
+  border-radius: 20px; padding: 32px; width: 480px; max-width: 94vw;
+  box-shadow: 0 0 40px rgba(0, 243, 255, 0.2);
+  backdrop-filter: blur(20px);
+}
+.modal-h {
+  font-family: var(--mono); font-size: 16px; font-weight: 700;
+  letter-spacing: .15em; margin-bottom: 24px; color: var(--neon-c);
+  text-shadow: 0 0 10px var(--neon-c);
+}
+
+.fld { margin-bottom: 15px; }
+.fld label {
+  font-family: var(--mono); font-size: 9px; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--text3);
+  display: block; margin-bottom: 5px;
+}
+.fld input,.fld select {
+  width: 100%; background: var(--s2);
+  border: 1px solid var(--border);
+  border-radius: 7px; padding: 9px 11px;
+  color: var(--text); font-family: var(--mono); font-size: 12px;
+  outline: none; transition: .2s;
+}
+.fld input:focus,.fld select:focus { border-color: var(--a); }
+.fld select option { background: var(--s2); }
+
+.range-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.fld input[type=range] {
+  flex: 1; padding: 0; height: 4px;
+  accent-color: var(--a); background: none; border: none;
+}
+.rval { font-family: var(--mono); font-size: 12px; color: var(--a); min-width: 36px; }
+
+.modal-acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
+.btn-cancel {
+  padding: 8px 18px; background: none;
+  border: 1px solid var(--border); border-radius: 7px;
+  color: var(--text2); font-family: var(--mono); font-size: 11px;
+  cursor: pointer; transition: .15s;
+}
+.btn-cancel:hover { border-color: var(--text2); }
+.btn-save {
+  padding: 8px 18px; background: var(--a); border: none;
+  border-radius: 7px; color: #fff;
+  font-family: var(--mono); font-size: 11px;
+  cursor: pointer; transition: .15s;
+}
+.btn-save:hover { filter: brightness(1.1); }
+
+/* Toast */
+.toast {
+  position: fixed; bottom: 20px; right: 20px; z-index: 200;
+  background: var(--s2); border: 1px solid var(--border2);
+  border-radius: 9px; padding: 10px 16px;
+  font-family: var(--mono); font-size: 11px; color: var(--text);
+  transform: translateY(60px); opacity: 0;
+  transition: all .3s cubic-bezier(.34,1.56,.64,1);
+  display: flex; align-items: center; gap: 7px;
+}
+.toast.show { transform: translateY(0); opacity: 1; }
+.toast.ok { border-color: rgba(0,229,196,.4); }
+.toast.err { border-color: rgba(255,107,138,.4); }
+
+/* progress bar */
+.upload-progress {
+  height: 2px; background: var(--border);
+  border-radius: 1px; margin-top: 8px; overflow: hidden;
+  display: none;
+}
+.upload-progress.show { display: block; }
+.upload-bar {
+  height: 100%; background: linear-gradient(90deg,var(--a),var(--a2));
+  border-radius: 1px; width: 0%; transition: width .3s;
+}
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<header>
+  <div class="logo">
+    RAG System Mini project
+  </div>
+  <div class="header-sep"></div>
+  <div class="status-badge" id="connBadge">
+    <div class="status-dot" id="connDot"></div>
+    <span id="connText">connecting...</span>
+  </div>
+  <button class="hbtn" onclick="openSettings()">Settings</button>
+</header>
+
+<div class="layout">
+
+  <!-- LEFT: Knowledge Base -->
+  <div class="left">
+    <div class="ph">
+      <span class="ph-title">Knowledge Base</span>
+      <span class="badge" id="docBadge">0 docs</span>
+    </div>
+
+    <div class="drop-zone" id="dropZone">
+      <span class="drop-icon"></span>
+      <p><strong>Drop files here</strong> or click to browse<br>
+      <small>.txt .md .py .js .ts .json .csv .pdf .docx .html .sql ...</small></p>
+      <input type="file" id="fileIn" multiple
+        accept=".txt,.md,.py,.js,.ts,.jsx,.tsx,.json,.csv,.html,.htm,.xml,.yaml,.yml,.sql,.sh,.pdf,.docx,.rst,.toml,.ini">
+    </div>
+    <div class="upload-progress" id="upProg"><div class="upload-bar" id="upBar"></div></div>
+
+    <div class="paste-wrap">
+      <label class="paste-label">PASTE TEXT</label>
+      <textarea class="paste-ta" id="pasteTA" placeholder="วางหรือพิมพ์ข้อความที่ต้องการเพิ่ม..."></textarea>
+      <div class="paste-row">
+        <input class="paste-name" id="pasteName" placeholder="ชื่อเอกสาร (optional)">
+        <button class="add-btn" onclick="addText()">+ Add</button>
+      </div>
+    </div>
+
+    <div class="docs" id="docsList">
+      <div class="empty" id="emptyDocs">
+        ยังไม่มีเอกสาร<br>อัปโหลดหรือ paste ข้อความ
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT: Chat -->
+  <div class="right">
+    <div class="chat-body" id="chatBody">
+      <div class="welcome" id="welcomeEl">
+        <h2>RAG System พร้อมใช้งาน</h2>
+        <p>เพิ่มเอกสารใน Knowledge Base ทางซ้าย แล้วถามคำถาม<br>ระบบจะ retrieve context ที่เกี่ยวข้อง แล้วให้ Claude ตอบ</p>
+        <div class="welcome-grid">
+          <div class="wcard"><div class="wcard-n">01 · INGEST</div><p>อัปโหลดไฟล์หรือ paste text เข้า knowledge base</p></div>
+          <div class="wcard"><div class="wcard-n">02 · RETRIEVE</div><p>TF-IDF ค้นหา chunks ที่เกี่ยวข้องกับ query</p></div>
+          <div class="wcard"><div class="wcard-n">03 · GENERATE</div><p>Claude ตอบโดยอ้างอิง context ที่ retrieve มา</p></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="statusbar">
+      <div class="sb-item">chunks: <b id="chunkStat">0</b></div>
+      <div class="sb-item">model: <b id="modelStat">—</b></div>
+      <div class="sb-item">tokens: <b id="tokenStat">—</b></div>
+      <div class="sb-sep"></div>
+      <button class="clear-btn" onclick="clearChat()">clear</button>
+    </div>
+
+    <div class="input-wrap">
+      <div class="input-row">
+        <textarea class="qi" id="qi" rows="1"
+          placeholder="ถามคำถาม... (Enter ส่ง, Shift+Enter ขึ้นบรรทัด)"></textarea>
+        <button class="send" id="sendBtn" onclick="send()">➤</button>
+      </div>
+      <div class="input-hint">Backend: <span id="backendUrl">http://localhost:8000</span> · Top-K: <span id="topkHint">4</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- Settings Modal -->
+<div class="overlay" id="modal">
+  <div class="modal">
+    <div class="modal-h">SETTINGS</div>
+
+    <div class="fld">
+      <label>Backend URL</label>
+      <input id="cfgUrl" value="http://localhost:8000">
+    </div>
+    <div class="fld">
+      <label>AI Provider</label>
+      <select id="cfgProvider" onchange="updateModelOptions()">
+        <option value="anthropic">Anthropic (Claude)</option>
+        <option value="openai">OpenAI (GPT)</option>
+        <option value="google">Google (Gemini)</option>
+      </select>
+    </div>
+    <div class="fld">
+      <label id="keyLabel">API Key</label>
+      <input type="password" id="cfgKey" placeholder="sk-...">
+    </div>
+    <div class="fld">
+      <label>Model</label>
+      <select id="cfgModel">
+        <!-- populated by js -->
+      </select>
+    </div>
+    <div class="fld">
+      <label>Top-K chunks</label>
+      <div class="range-row">
+        <input type="range" id="cfgK" min="1" max="12" value="4"
+          oninput="document.getElementById('cfgKv').textContent=this.value">
+        <span class="rval" id="cfgKv">4</span>
+      </div>
+    </div>
+    <div class="fld">
+      <label>Chunk Size (chars)</label>
+      <div class="range-row">
+        <input type="range" id="cfgChunk" min="200" max="2000" step="100" value="600"
+          oninput="document.getElementById('cfgChunkv').textContent=this.value">
+        <span class="rval" id="cfgChunkv" style="min-width:46px">600</span>
+      </div>
+    </div>
+    <div class="fld">
+      <label>Max Tokens</label>
+      <div class="range-row">
+        <input type="range" id="cfgMaxT" min="256" max="8192" step="256" value="2048"
+          oninput="document.getElementById('cfgMaxTv').textContent=this.value">
+        <span class="rval" id="cfgMaxTv" style="min-width:46px">2048</span>
+      </div>
+    </div>
+
+    <div class="modal-acts">
+      <button class="btn-cancel" onclick="closeSettings()">Cancel</button>
+      <button class="btn-save" onclick="saveSettings()">Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ─── Config ───────────────────────────────────────────
+let cfg = {
+  url:      localStorage.getItem('rag_url')      || 'http://localhost:8000',
+  provider: localStorage.getItem('rag_provider') || 'anthropic',
+  key:      localStorage.getItem('rag_key')      || '',
+  model:    localStorage.getItem('rag_model')    || 'claude-3-5-sonnet-20240620',
+  topK:     parseInt(localStorage.getItem('rag_topK')    || '4'),
+  chunkSz:  parseInt(localStorage.getItem('rag_chunk')   || '600'),
+  maxTokens:parseInt(localStorage.getItem('rag_maxT')    || '2048'),
+};
+
+let history = [];
+
+// ─── Init ─────────────────────────────────────────────
+checkHealth();
+setInterval(checkHealth, 10000);
+
+async function checkHealth() {
+  try {
+    const r = await fetch(cfg.url + '/api/health');
+    const d = await r.json();
+    setConn(true, `backend ok · ${d.chunks} chunks`);
+    document.getElementById('chunkStat').textContent = d.chunks;
+    document.getElementById('modelStat').textContent = d.model.split('-').slice(0,3).join('-');
+    await loadDocs();
+  } catch {
+    setConn(false, 'backend offline');
+  }
+}
+
+function setConn(ok, msg) {
+  const dot = document.getElementById('connDot');
+  const txt = document.getElementById('connText');
+  dot.className = 'status-dot' + (ok ? ' ok' : '');
+  txt.textContent = msg;
+}
+
+// ─── Documents ────────────────────────────────────────
+async function loadDocs() {
+  try {
+    const r = await fetch(cfg.url + '/api/documents');
+    const docs = await r.json();
+    renderDocs(docs);
+  } catch {}
+}
+
+function renderDocs(docs) {
+  const list = document.getElementById('docsList');
+  const empty = document.getElementById('emptyDocs');
+  document.getElementById('docBadge').textContent = docs.length + ' docs';
+  list.querySelectorAll('.doc-item').forEach(e => e.remove());
+
+  if (docs.length === 0) { empty.style.display = 'block'; return; }
+  empty.style.display = 'none';
+
+  const EXT_CLASS = {
+    '.py':'ext-py', '.js':'ext-js', '.ts':'ext-ts', '.jsx':'ext-js', '.tsx':'ext-ts',
+    '.pdf':'ext-pdf', '.txt':'ext-txt', '.md':'ext-txt',
+    '.json':'ext-json', '.csv':'ext-json',
+  };
+
+  docs.forEach(doc => {
+    const ext = doc.ext || '.txt';
+    const cls = EXT_CLASS[ext] || 'ext-default';
+    const label = ext.replace('.','').toUpperCase().slice(0,4);
+    const el = document.createElement('div');
+    el.className = 'doc-item';
+    el.innerHTML = `
+      <div class="doc-ext ${cls}">${label}</div>
+      <div class="doc-info">
+        <div class="doc-name" title="${esc(doc.name)}">${esc(doc.name)}</div>
+        <div class="doc-stat">${(doc.char_count/1000).toFixed(1)}k chars<em>${doc.chunks} chunks</em></div>
+      </div>
+      <button class="doc-del" onclick="deleteDoc('${doc.id}')" title="Delete">✕</button>`;
+    list.appendChild(el);
+  });
+}
+
+async function deleteDoc(id) {
+  await fetch(cfg.url + '/api/documents/' + id, { method: 'DELETE' });
+  await loadDocs();
+  await checkHealth();
+  toast('🗑 Deleted', 'ok');
+}
+
+// ─── Upload ───────────────────────────────────────────
+const dz = document.getElementById('dropZone');
+const fi = document.getElementById('fileIn');
+dz.addEventListener('click', () => fi.click());
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('over'); uploadFiles(e.dataTransfer.files); });
+fi.addEventListener('change', e => uploadFiles(e.target.files));
+
+async function uploadFiles(files) {
+  const prog = document.getElementById('upProg');
+  const bar = document.getElementById('upBar');
+  prog.classList.add('show');
+  const total = files.length;
+
+  for (let i = 0; i < total; i++) {
+    const fd = new FormData();
+    fd.append('file', files[i]);
+    try {
+      const r = await fetch(cfg.url + '/api/documents/upload', { method: 'POST', body: fd });
+      const d = await r.json();
+      if (d.error) throw new Error(d.error);
+      toast(`✓ ${d.name} — ${d.chunks} chunks`, 'ok');
+    } catch (e) {
+      toast(`❌ ${files[i].name}: ${e.message}`, 'err');
+    }
+    bar.style.width = ((i+1)/total*100) + '%';
+  }
+  setTimeout(() => { prog.classList.remove('show'); bar.style.width = '0%'; }, 800);
+  await loadDocs();
+  await checkHealth();
+}
+
+async function addText() {
+  const content = document.getElementById('pasteTA').value.trim();
+  const name    = document.getElementById('pasteName').value.trim() || 'Text ' + Date.now();
+  if (!content) { toast(' กรุณาใส่ข้อความก่อน', 'err'); return; }
+
+  const r = await fetch(cfg.url + '/api/documents/text', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ name, content, api_key: cfg.key }),
+  });
+  const d = await r.json();
+  toast(`✓ "${d.name}" — ${d.chunks} chunks`, 'ok');
+  document.getElementById('pasteTA').value = '';
+  document.getElementById('pasteName').value = '';
+  await loadDocs();
+  await checkHealth();
+}
+
+// ─── Query / Chat ─────────────────────────────────────
+const qi = document.getElementById('qi');
+qi.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+});
+qi.addEventListener('input', () => {
+  qi.style.height = 'auto';
+  qi.style.height = Math.min(qi.scrollHeight, 110) + 'px';
+});
+
+async function send() {
+  const q = qi.value.trim();
+  if (!q) return;
+  qi.value = ''; qi.style.height = 'auto';
+
+  document.getElementById('welcomeEl')?.remove();
+  addMsg('user', q);
+
+  const typingEl = addTyping();
+  document.getElementById('sendBtn').disabled = true;
+
+  history.push({ role: 'user', content: q });
+
+  try {
+    const r = await fetch(cfg.url + '/api/query', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        query:    q,
+        history:  history.slice(-10),
+        top_k:    cfg.topK,
+        provider: cfg.provider,
+        api_key:  cfg.key || undefined,
+        model:    cfg.model,
+        max_tokens: cfg.maxTokens,
+        stream:   true,
+      }),
+    });
+
+    typingEl.remove();
+    if (!r.ok) {
+        const d = await r.json();
+        throw new Error(d.detail || 'Request failed');
+    }
+
+    const assistantMsg = addMsg('assistant', '');
+    const bubble = assistantMsg.querySelector('.bubble');
+    let fullText = '';
+
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const chunk = decoder.decode(value);
+      const lines = chunk.split('\n');
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const data = JSON.parse(line.slice(6));
+
+        if (data.text) {
+          fullText += data.text;
+          bubble.innerHTML = mdToHtml(fullText);
+        }
+        if (data.done) {
+          if (data.model) {
+            const shortModel = data.model.split('-').slice(0,3).join('-');
+            const tag = document.createElement('div');
+            tag.className = 'msg-model';
+            tag.textContent = shortModel;
+            bubble.prepend(tag);
+            document.getElementById('modelStat').textContent = shortModel;
+          }
+          if (data.sources) {
+            assistantMsg.remove(); // Re-render with sources
+            addMsg('assistant', fullText, data.sources, data.model);
+          }
+          history.push({ role: 'assistant', content: fullText });
+        }
+      }
+      assistantMsg.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      document.getElementById('chatBody').scrollTop = document.getElementById('chatBody').scrollHeight;
+    }
+  } catch (e) {
+    typingEl?.remove();
+    addMsg('assistant', `❌ Error: ${e.message}`, []);
+    toast('❌ ' + e.message, 'err');
+  }
+
+  document.getElementById('sendBtn').disabled = false;
+}
+
+function addMsg(role, text, sources, modelName) {
+  const chat = document.getElementById('chatBody');
+  const el = document.createElement('div');
+  el.className = 'msg ' + role;
+
+  let modelTag = '';
+  if (modelName) {
+    const shortModel = modelName.split('-').slice(0,3).join('-');
+    modelTag = `<div class="msg-model">${shortModel}</div>`;
+  }
+
+  let sourcesHtml = '';
+  if (sources && sources.length > 0) {
+    const maxScore = sources[0].score || 1;
+    const chips = sources.map((s, i) => {
+      const pct = Math.min(100, Math.round((s.score / maxScore) * 100));
+      const cid = 'c' + Date.now() + i;
+      const dname = s.doc_name.length > 22 ? s.doc_name.slice(0,20)+'…' : s.doc_name;
+      return `<span class="src-chip" onclick="toggleCtx('${cid}')">
+        ${esc(dname)} #${s.chunk_idx+1}
+        <span class="score-bar"><span class="score-fill" style="width:${pct}%"></span></span>
+      </span>
+      <div class="ctx-box" id="${cid}">
+        <div class="ctx-hd">${esc(s.doc_name)} · chunk ${s.chunk_idx+1} · score ${s.score.toFixed(3)}</div>
+        ${esc(s.text.slice(0,400))}${s.text.length>400?'…':''}
+      </div>`;
+    }).join('');
+
+    sourcesHtml = `<div class="sources"><div class="src-lbl">📎 SOURCES</div>${chips}</div>`;
+  }
+
+  el.innerHTML = `
+    <div class="avatar">${role==='user'?'👤':'🤖'}</div>
+    <div class="bubble">${modelTag}${mdToHtml(text)}${sourcesHtml}</div>`;
+  chat.appendChild(el);
+  chat.scrollTop = chat.scrollHeight;
+  return el;
+}
+
+function addTyping() {
+  const chat = document.getElementById('chatBody');
+  const el = document.createElement('div');
+  el.className = 'msg assistant';
+  el.innerHTML = `<div class="avatar">🤖</div><div class="bubble"><div class="typing"><span></span><span></span><span></span></div></div>`;
+  chat.appendChild(el);
+  chat.scrollTop = chat.scrollHeight;
+  return el;
+}
+
+function toggleCtx(id) {
+  document.getElementById(id)?.classList.toggle('open');
+}
+
+function clearChat() {
+  const chat = document.getElementById('chatBody');
+  chat.innerHTML = '';
+  history = [];
+  document.getElementById('tokenStat').textContent = '—';
+}
+
+// ─── Settings ─────────────────────────────────────────
+function openSettings() {
+  document.getElementById('cfgUrl').value = cfg.url;
+  document.getElementById('cfgProvider').value = cfg.provider;
+  document.getElementById('cfgKey').value = cfg.key;
+  updateModelOptions();
+  document.getElementById('cfgModel').value = cfg.model;
+  document.getElementById('cfgK').value = cfg.topK;
+  document.getElementById('cfgKv').textContent = cfg.topK;
+  document.getElementById('cfgChunk').value = cfg.chunkSz;
+  document.getElementById('cfgChunkv').textContent = cfg.chunkSz;
+  document.getElementById('cfgMaxT').value = cfg.maxTokens;
+  document.getElementById('cfgMaxTv').textContent = cfg.maxTokens;
+  document.getElementById('modal').classList.add('open');
+}
+
+function updateModelOptions() {
+  const p = document.getElementById('cfgProvider').value;
+  const sel = document.getElementById('cfgModel');
+  const lbl = document.getElementById('keyLabel');
+  sel.innerHTML = '';
+  
+  const models = {
+    anthropic: [
+      {v: 'claude-3-5-sonnet-20240620', t: 'Claude 3.5 Sonnet'},
+      {v: 'claude-3-haiku-20240307',   t: 'Claude 3 Haiku'},
+      {v: 'claude-3-opus-20240229',    t: 'Claude 3 Opus'}
+    ],
+    openai: [
+      {v: 'gpt-4o',             t: 'GPT-4o (Newest)'},
+      {v: 'gpt-4o-mini',        t: 'GPT-4o Mini'},
+      {v: 'gpt-4-turbo',        t: 'GPT-4 Turbo'},
+      {v: 'gpt-3.5-turbo',      t: 'GPT-3.5 Turbo'}
+    ],
+    google: [
+      {v: 'gemini-1.5-flash',   t: 'Gemini 1.5 Flash'},
+      {v: 'gemini-1.5-pro',     t: 'Gemini 1.5 Pro'}
+    ]
+  };
+
+  models[p].forEach(m => {
+    const opt = document.createElement('option');
+    opt.value = m.v; opt.textContent = m.t;
+    sel.appendChild(opt);
+  });
+
+  if (p === 'anthropic') lbl.textContent = 'Anthropic API Key';
+  else if (p === 'openai') lbl.textContent = 'OpenAI API Key';
+  else if (p === 'google') lbl.textContent = 'Google AI API Key';
+}
+
+function closeSettings() { document.getElementById('modal').classList.remove('open'); }
+
+function saveSettings() {
+  cfg.url      = document.getElementById('cfgUrl').value.trim().replace(/\/$/, '');
+  cfg.provider = document.getElementById('cfgProvider').value;
+  cfg.key      = document.getElementById('cfgKey').value.trim();
+  cfg.model    = document.getElementById('cfgModel').value;
+  cfg.topK     = parseInt(document.getElementById('cfgK').value);
+  cfg.chunkSz  = parseInt(document.getElementById('cfgChunk').value);
+  cfg.maxTokens = parseInt(document.getElementById('cfgMaxT').value);
+
+  localStorage.setItem('rag_url',      cfg.url);
+  localStorage.setItem('rag_provider', cfg.provider);
+  localStorage.setItem('rag_key',      cfg.key);
+  localStorage.setItem('rag_model',    cfg.model);
+  localStorage.setItem('rag_topK',     cfg.topK);
+  localStorage.setItem('rag_chunk',    cfg.chunkSz);
+  localStorage.setItem('rag_maxT',     cfg.maxTokens);
+
+  document.getElementById('backendUrl').textContent = cfg.url;
+  document.getElementById('topkHint').textContent = cfg.topK;
+  closeSettings();
+  checkHealth();
+  toast('✓ Settings saved', 'ok');
+}
+
+// ─── Utils ────────────────────────────────────────────
+function esc(t) {
+  return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function mdToHtml(text) {
+  // code blocks
+  text = text.replace(/```(\w*)\n?([\s\S]*?)```/g,
+    (_,lang,code) => `<pre><code class="lang-${lang}">${esc(code.trim())}</code></pre>`);
+  // inline code
+  text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
+  // bold / italic
+  text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  text = text.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  // newlines
+  text = text.replace(/\n/g, '<br>');
+  return text;
+}
+
+function toast(msg, type='') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast ' + type + ' show';
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), 3000);
+}
+</script>
+</body>
+</html>
