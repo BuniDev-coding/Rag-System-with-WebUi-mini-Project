@@ -313,13 +313,13 @@ header {
 .msg.user { flex-direction: row-reverse; }
 
 .avatar {
-  width: 32px; height: 32px; border-radius: 9px;
+  width: 62px; height: 62px; border-radius: 10px;
   display: flex; align-items: center; justify-content: center;
   font-size: 14px; flex-shrink: 0; margin-top: 2px;
   box-shadow: 0 0 10px rgba(255,255,255,0.1);
 }
 .msg.user .avatar { background: linear-gradient(135deg,var(--neon-c),#70dcff); box-shadow: var(--glow-c); }
-.msg.assistant .avatar { background: linear-gradient(135deg,var(--neon-m),#ff7ce1); box-shadow: var(--glow-m); }
+.msg.assistant .avatar { background: white; }
 
 .bubble {
   max-width: 80%; background: rgba(15, 15, 25, 0.6);
@@ -613,15 +613,14 @@ header {
         <p>เพิ่มเอกสารใน Knowledge Base ทางซ้าย แล้วถามคำถาม<br>ระบบจะ retrieve context ที่เกี่ยวข้อง แล้วให้ Claude ตอบ</p>
         <div class="welcome-grid">
           <div class="wcard"><div class="wcard-n">01 · INGEST</div><p>อัปโหลดไฟล์หรือ paste text เข้า knowledge base</p></div>
-          <div class="wcard"><div class="wcard-n">02 · RETRIEVE</div><p>TF-IDF ค้นหา chunks ที่เกี่ยวข้องกับ query</p></div>
-          <div class="wcard"><div class="wcard-n">03 · GENERATE</div><p>Claude ตอบโดยอ้างอิง context ที่ retrieve มา</p></div>
+          <div class="wcard"><div class="wcard-n">02 · RETRIEVE</div><p>TF-IDF หรือ Hybrid Search (BM25 + Semantic) เพื่อค้นหา chunks</p></div>
+          <div class="wcard"><div class="wcard-n">03 · GENERATE</div><p>Re-rank ผลลัพธ์แล้วให้ LLM ตอบโดยอ้างอิง context ที่แม่นยำที่สุด</p></div>
         </div>
       </div>
     </div>
 
     <div class="statusbar">
       <div class="sb-item">chunks: <b id="chunkStat">0</b></div>
-      <div class="sb-item">model: <b id="modelStat">—</b></div>
       <div class="sb-item">tokens: <b id="tokenStat">—</b></div>
       <div class="sb-sep"></div>
       <button class="clear-btn" onclick="clearChat()">clear</button>
@@ -689,6 +688,10 @@ header {
         <span class="rval" id="cfgMaxTv" style="min-width:46px">2048</span>
       </div>
     </div>
+    <div class="fld" style="display:flex; align-items:center; gap:10px; cursor:pointer;" onclick="document.getElementById('cfgAdvanced').click()">
+      <input type="checkbox" id="cfgAdvanced" style="width:20px; height:20px; cursor:pointer;">
+      <label style="margin-bottom:0; cursor:pointer; color:var(--neon-l); text-shadow:0 0 5px var(--neon-l)">USE ADVANCED RETRIEVAL (HYBRID + RRF + RERANK)</label>
+    </div>
 
     <div class="modal-acts">
       <button class="btn-cancel" onclick="closeSettings()">Cancel</button>
@@ -709,6 +712,7 @@ let cfg = {
   topK:     parseInt(localStorage.getItem('rag_topK')    || '4'),
   chunkSz:  parseInt(localStorage.getItem('rag_chunk')   || '600'),
   maxTokens:parseInt(localStorage.getItem('rag_maxT')    || '2048'),
+  advanced:  localStorage.getItem('rag_advanced') === 'true',
 };
 
 let history = [];
@@ -723,7 +727,8 @@ async function checkHealth() {
     const d = await r.json();
     setConn(true, `backend ok · ${d.chunks} chunks`);
     document.getElementById('chunkStat').textContent = d.chunks;
-    document.getElementById('modelStat').textContent = d.model.split('-').slice(0,3).join('-');
+    const modelEl = document.getElementById('modelStat');
+    if (modelEl) modelEl.textContent = d.model.split('-').slice(0,3).join('-');
     await loadDocs();
   } catch {
     setConn(false, 'backend offline');
@@ -872,6 +877,7 @@ async function send() {
         model:    cfg.model,
         max_tokens: cfg.maxTokens,
         stream:   true,
+        advanced: cfg.advanced,
       }),
     });
 
@@ -909,7 +915,8 @@ async function send() {
             tag.className = 'msg-model';
             tag.textContent = shortModel;
             bubble.prepend(tag);
-            document.getElementById('modelStat').textContent = shortModel;
+            const modelEl = document.getElementById('modelStat');
+            if (modelEl) modelEl.textContent = shortModel;
           }
           if (data.sources) {
             assistantMsg.remove(); // Re-render with sources
@@ -962,7 +969,12 @@ function addMsg(role, text, sources, modelName) {
   }
 
   el.innerHTML = `
-    <div class="avatar">${role==='user'?'👤':'🤖'}</div>
+    <div class="avatar">
+    ${role === 'user' 
+        ? '👤' 
+        : `<img src="https://i.pinimg.com/736x/d4/62/df/d462dfe81140ef852cdb10cd7254a471.jpg" width="40" alt="bot">`
+    }
+</div>
     <div class="bubble">${modelTag}${mdToHtml(text)}${sourcesHtml}</div>`;
   chat.appendChild(el);
   chat.scrollTop = chat.scrollHeight;
@@ -973,7 +985,7 @@ function addTyping() {
   const chat = document.getElementById('chatBody');
   const el = document.createElement('div');
   el.className = 'msg assistant';
-  el.innerHTML = `<div class="avatar">🤖</div><div class="bubble"><div class="typing"><span></span><span></span><span></span></div></div>`;
+  el.innerHTML = `<div class="avatar"><img src="https://i.pinimg.com/736x/d4/62/df/d462dfe81140ef852cdb10cd7254a471.jpg" width="40" alt="Bot"></div><div class="bubble"><div class="typing"><span></span><span></span><span></span></div></div>`;
   chat.appendChild(el);
   chat.scrollTop = chat.scrollHeight;
   return el;
@@ -1003,6 +1015,7 @@ function openSettings() {
   document.getElementById('cfgChunkv').textContent = cfg.chunkSz;
   document.getElementById('cfgMaxT').value = cfg.maxTokens;
   document.getElementById('cfgMaxTv').textContent = cfg.maxTokens;
+  document.getElementById('cfgAdvanced').checked = cfg.advanced;
   document.getElementById('modal').classList.add('open');
 }
 
@@ -1051,6 +1064,7 @@ function saveSettings() {
   cfg.topK     = parseInt(document.getElementById('cfgK').value);
   cfg.chunkSz  = parseInt(document.getElementById('cfgChunk').value);
   cfg.maxTokens = parseInt(document.getElementById('cfgMaxT').value);
+  cfg.advanced = document.getElementById('cfgAdvanced').checked;
 
   localStorage.setItem('rag_url',      cfg.url);
   localStorage.setItem('rag_provider', cfg.provider);
@@ -1061,7 +1075,7 @@ function saveSettings() {
   localStorage.setItem('rag_maxT',     cfg.maxTokens);
 
   document.getElementById('backendUrl').textContent = cfg.url;
-  document.getElementById('topkHint').textContent = cfg.topK;
+  document.getElementById('topkHint').textContent = cfg.topK + (cfg.advanced ? ' (Advanced)' : '');
   closeSettings();
   checkHealth();
   toast('✓ Settings saved', 'ok');

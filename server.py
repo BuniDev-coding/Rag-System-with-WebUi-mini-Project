@@ -18,6 +18,9 @@ from pydantic import BaseModel
 
 import openai
 import google.generativeai as genai
+import cohere
+import numpy as np
+from rank_bm25 import BM25Okapi
 
 
 # ─── Logging ──────────────────────────────────────────────────────────────────
@@ -43,6 +46,13 @@ MODEL         = os.getenv("MODEL",             "claude-3-5-sonnet-20240620")
 ANTHROPIC_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 OPENAI_KEY    = os.getenv("OPENAI_API_KEY",    "")
 GOOGLE_KEY    = os.getenv("GOOGLE_API_KEY",    "")
+COHERE_KEY    = os.getenv("COHERE_API_KEY",    "")
+
+# ─── Advanced Retrieval Config ────────────────────────────────────────────────
+HYBRID_WEIGHT_BM25 = 0.5
+HYBRID_WEIGHT_SEMANTIC = 0.5
+RRF_K = 60 # Constant for RRF
+USE_RERANK = True
 
 # ─── Text extraction ──────────────────────────────────────────────────────────
 def extract_text(filename: str, raw: bytes) -> str:
@@ -165,6 +175,111 @@ def retrieve(query: str, top_k: int = TOP_K):
     return scored[:top_k]
 
 
+# ─── Advanced Retrieval (Hybrid + RRF + Rerank) ───────────────────────────────
+def get_embeddings(texts: list[str], client: openai.OpenAI, model: str = "text-embedding-3-small"):
+    res = client.embeddings.create(input=texts, model=model)
+    return [d.embedding for d in res.data]
+
+
+def cosine_similarity(a, b):
+    return np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))
+
+
+def hybrid_retrieve(query: str, top_k: int = TOP_K, rerank_top_n: int = 10):
+    if not DOCUMENTS:
+        return []
+
+    all_chunks: list[dict] = []
+    for doc_id, doc in DOCUMENTS.items():
+        for i, chunk in enumerate(doc["chunks"]):
+            all_chunks.append({
+                "text":      chunk,
+                "doc_id":    doc_id,
+                "doc_name":  doc["name"],
+                "chunk_idx": i,
+            })
+
+    if not all_chunks:
+        return []
+
+    # 1. BM25 Search
+    tokenized_corpus = [tokenize(c["text"]) for c in all_chunks]
+    bm25 = BM25Okapi(tokenized_corpus)
+    tokenized_query = tokenize(query)
+    bm25_scores = bm25.get_scores(tokenized_query)
+    
+    # Get BM25 rankings
+    bm25_indices = np.argsort(bm25_scores)[::-1]
+    bm25_rank = {idx: rank + 1 for rank, idx in enumerate(bm25_indices)}
+
+    # 2. Semantic Search (Simplified manual cosine similarity for in-memory)
+    # Note: ในโปรดักชั่นควรใช้ Vector Database เช่น Pinecone, Qdrant หรือ FAISS
+    # เราจะใช้ OpenAI Embeddings
+    api_key = os.getenv("OPENAI_API_KEY", OPENAI_KEY)
+    if not api_key:
+        # Fallback to TF-IDF if no OpenAI key for embeddings
+        return retrieve(query, top_k)
+    
+    client = openai.OpenAI(api_key=api_key)
+    query_embedding = get_embeddings([query], client)[0]
+    
+    # For efficiency we might want to cache embeddings, but for now we re-embed or skip
+    # Since we can't easily cache in current DOCUMENTS structure without more logic, 
+    # let's assume small doc set or that we have embeddings.
+    # To keep it simple and working, I'll only embed the query and compare with pre-stored embeddings if they existed.
+    # But since they don't, I'll have to embed all chunks (caution: slow for many documents).
+    
+    # [TODO] In a real app, chunks would be embedded once during upload.
+    # For this demo, let's embed them now if they don't have embeddings.
+    chunks_to_embed = [c["text"] for c in all_chunks]
+    chunk_embeddings = get_embeddings(chunks_to_embed, client)
+    
+    semantic_scores = [cosine_similarity(query_embedding, ce) for ce in chunk_embeddings]
+    semantic_indices = np.argsort(semantic_scores)[::-1]
+    semantic_rank = {idx: rank + 1 for rank, idx in enumerate(semantic_indices)}
+
+    # 3. Reciprocal Rank Fusion (RRF)
+    rrf_scores = []
+    for i in range(len(all_chunks)):
+        score = 0
+        if i in bm25_rank:
+            score += 1.0 / (RRF_K + bm25_rank[i])
+        if i in semantic_rank:
+            score += 1.0 / (RRF_K + semantic_rank[i])
+        rrf_scores.append(score)
+
+    combined_indices = np.argsort(rrf_scores)[::-1]
+    top_indices = combined_indices[:rerank_top_n]
+    
+    results = []
+    for idx in top_indices:
+        results.append({
+            **all_chunks[idx],
+            "score": float(rrf_scores[idx]),
+            "bm25_score": float(bm25_scores[idx]),
+            "semantic_score": float(semantic_scores[idx])
+        })
+
+    # 4. Cohere Re-ranking (Optional)
+    cohere_key = os.getenv("COHERE_API_KEY", COHERE_KEY)
+    if cohere_key and USE_RERANK:
+        co = cohere.Client(cohere_key)
+        response = co.rerank(
+            model="rerank-english-v3.0", # or rerank-multilingual-v3.0
+            query=query,
+            documents=[r["text"] for r in results],
+            top_n=top_k
+        )
+        reranked_results = []
+        for r in response.results:
+            orig = results[r.index]
+            orig["re_rank_score"] = r.relevance_score
+            reranked_results.append(orig)
+        return reranked_results
+
+    return results[:top_k]
+
+
 # ─── Pydantic models ──────────────────────────────────────────────────────────
 class QueryRequest(BaseModel):
     query: str
@@ -175,6 +290,7 @@ class QueryRequest(BaseModel):
     model: Optional[str] = None
     max_tokens: int = 2048
     stream: bool = False
+    advanced: bool = False # New flag for Hybrid Search
 
 class AddTextRequest(BaseModel):
     name: str
@@ -282,7 +398,10 @@ def query(req: QueryRequest):
     model = req.model or default_model
 
     # 2. Retrieval
-    retrieved = retrieve(req.query, req.top_k)
+    if req.advanced:
+        retrieved = hybrid_retrieve(req.query, req.top_k)
+    else:
+        retrieved = retrieve(req.query, req.top_k)
     if retrieved:
         context_parts = [
             f"[Source {i+1}: {c['doc_name']} — chunk {c['chunk_idx']+1}]\n{c['text']}"
@@ -392,7 +511,7 @@ def health():
 # ─── Dev runner ───────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     import uvicorn
-    print("\n🚀  RAG System starting...")
-    print("📖  API docs: http://localhost:8000/docs")
-    print("🌐  Web UI:   http://localhost:8000\n")
+    print("\n RAG System starting...")
+    print(" API docs: http://localhost:8000/docs")
+    print(" Web UI:   http://localhost:8000\n")
     uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=True)
